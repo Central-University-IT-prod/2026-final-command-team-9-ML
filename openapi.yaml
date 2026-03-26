@@ -1,0 +1,477 @@
+openapi: 3.0.3
+info:
+  title: CashbackCards ML Service API
+  version: 1.0.0
+  description: |
+    Контракты ML-сервиса для ручной проверки через Swagger UI.
+
+    Домены:
+    - Hand Strength (`/v1/hand-strength/*`)
+    - Engagement (`/v1/engagement/*`)
+    - Health (`/v1/health`)
+servers:
+  - url: http://localhost:8001
+    description: Local ML service
+  - url: https://example.com/ml/v1
+    description: Production
+
+tags:
+  - name: health
+  - name: hand-strength
+  - name: engagement
+
+paths:
+  /v1/health:
+    get:
+      tags: [health]
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: ok
+                models:
+                  hand_strength:
+                    loaded: true
+                    version: hs-2026-03-17
+                  engagement:
+                    loaded: true
+                    version: eng-2026-03-17
+                    contract_ok: true
+                    degraded: false
+                uptime_seconds: 1234
+
+  /v1/hand-strength/score:
+    post:
+      tags: [hand-strength]
+      summary: Score deck hand strength
+      operationId: handStrengthScore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandStrengthScoreRequest'
+            example:
+              deck:
+                id: dek_001
+                name: Aggro Starter
+                cards:
+                  - id: c1
+                    name: Fire Mage
+                    up: 6
+                    down: 4
+                    left: 5
+                    right: 7
+                    card_type: humanoid
+                    rarity: epic
+                  - id: c2
+                    name: Knight
+                    up: 5
+                    down: 6
+                    left: 4
+                    right: 5
+                    card_type: humanoid
+                    rarity: common
+                  - id: c3
+                    name: Archer
+                    up: 4
+                    down: 5
+                    left: 7
+                    right: 5
+                    card_type: humanoid
+                    rarity: rare
+                  - id: c4
+                    name: Guard
+                    up: 6
+                    down: 6
+                    left: 3
+                    right: 4
+                    card_type: humanoid
+                    rarity: common
+                  - id: c5
+                    name: Wizard
+                    up: 7
+                    down: 3
+                    left: 6
+                    right: 6
+                    card_type: humanoid
+                    rarity: legendary
+              ruleset: BASIC
+      responses:
+        '200':
+          description: Deck scored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandStrengthScoreResponse'
+              example:
+                hand_strength: 0.7421
+                dpi: 0.7012
+                model_version: hs-2026-03-17
+                computed_at: '2026-03-17T12:34:56Z'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+        '503':
+          description: Model not loaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: model_not_loaded
+
+  /v1/hand-strength/score-diff:
+    post:
+      tags: [hand-strength]
+      summary: Compare two decks
+      operationId: handStrengthScoreDiff
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandStrengthScoreDiffRequest'
+      responses:
+        '200':
+          description: Deck comparison completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandStrengthScoreDiffResponse'
+              example:
+                score_diff: 0.083
+                dpi_a: 0.7012
+                dpi_b: 0.6551
+                model_version: hs-2026-03-17
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+        '503':
+          description: Model not loaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: model_not_loaded
+
+  /v1/engagement/score:
+    post:
+      tags: [engagement]
+      summary: Score one user engagement
+      operationId: engagementScore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EngagementScoreRequest'
+            example:
+              user_id: usr_123
+              deb_card_flg: 1
+              cred_card_flg: 0
+              mb_session_all_count: 35
+              wordle_game_ses_cnt: 8
+              quizi_game_ses_cnt: 5
+      responses:
+        '200':
+          description: Engagement scored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EngagementScoreResult'
+              example:
+                user_id: usr_123
+                score: 0.81
+                segment: hot
+                source: ml
+                status: ok
+                error_code: null
+                model_version: eng-2026-03-17
+                computed_at: '2026-03-17T12:35:20Z'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+
+  /v1/engagement/score-batch:
+    post:
+      tags: [engagement]
+      summary: Score engagement batch
+      operationId: engagementScoreBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EngagementBatchRequest'
+      responses:
+        '200':
+          description: Batch scored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EngagementBatchResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+
+  /v1/engagement/status:
+    get:
+      tags: [engagement]
+      summary: Engagement model status
+      operationId: engagementStatus
+      responses:
+        '200':
+          description: Engagement model status payload
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+              example:
+                loaded: true
+                degraded: false
+                contract_ok: true
+                version: eng-2026-03-17
+
+components:
+  schemas:
+    CardSchema:
+      type: object
+      additionalProperties: false
+      required: [id, name, up, down, left, right, rarity]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        up:
+          type: integer
+          minimum: 1
+          maximum: 10
+        down:
+          type: integer
+          minimum: 1
+          maximum: 10
+        left:
+          type: integer
+          minimum: 1
+          maximum: 10
+        right:
+          type: integer
+          minimum: 1
+          maximum: 10
+        card_type:
+          type: string
+          default: humanoid
+        rarity:
+          type: string
+          enum: [common, rare, epic, legendary]
+
+    DeckSchema:
+      type: object
+      additionalProperties: false
+      required: [id, name, cards]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        cards:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/CardSchema'
+
+    HandStrengthScoreRequest:
+      type: object
+      additionalProperties: false
+      required: [deck]
+      properties:
+        deck:
+          $ref: '#/components/schemas/DeckSchema'
+        ruleset:
+          type: string
+          enum: [BASIC, COMBO, REVERSE]
+          default: BASIC
+
+    HandStrengthScoreDiffRequest:
+      type: object
+      additionalProperties: false
+      required: [deck_a, deck_b]
+      properties:
+        deck_a:
+          $ref: '#/components/schemas/DeckSchema'
+        deck_b:
+          $ref: '#/components/schemas/DeckSchema'
+        ruleset:
+          type: string
+          enum: [BASIC, COMBO, REVERSE]
+          default: BASIC
+
+    HandStrengthScoreResponse:
+      type: object
+      additionalProperties: false
+      required: [hand_strength, dpi, computed_at]
+      properties:
+        hand_strength:
+          type: number
+          format: float
+        dpi:
+          type: number
+          format: float
+        model_version:
+          type: string
+          nullable: true
+        computed_at:
+          type: string
+          format: date-time
+
+    HandStrengthScoreDiffResponse:
+      type: object
+      additionalProperties: false
+      required: [score_diff, dpi_a, dpi_b]
+      properties:
+        score_diff:
+          type: number
+          format: float
+        dpi_a:
+          type: number
+          format: float
+        dpi_b:
+          type: number
+          format: float
+        model_version:
+          type: string
+          nullable: true
+
+    EngagementScoreRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+        - deb_card_flg
+        - cred_card_flg
+        - mb_session_all_count
+        - wordle_game_ses_cnt
+        - quizi_game_ses_cnt
+      properties:
+        user_id:
+          type: string
+        deb_card_flg:
+          type: integer
+          minimum: 0
+          maximum: 1
+        cred_card_flg:
+          type: integer
+          minimum: 0
+          maximum: 1
+        mb_session_all_count:
+          type: integer
+          minimum: 0
+        wordle_game_ses_cnt:
+          type: integer
+          minimum: 0
+        quizi_game_ses_cnt:
+          type: integer
+          minimum: 0
+
+    EngagementScoreResult:
+      type: object
+      additionalProperties: false
+      required: [user_id, score, segment, source, status, computed_at]
+      properties:
+        user_id:
+          type: string
+        score:
+          type: number
+          format: float
+        segment:
+          type: string
+        source:
+          type: string
+        status:
+          type: string
+        error_code:
+          type: string
+          nullable: true
+        model_version:
+          type: string
+          nullable: true
+        computed_at:
+          type: string
+          format: date-time
+
+    EngagementBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [players]
+      properties:
+        players:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/EngagementScoreRequest'
+
+    EngagementBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [results, computed_at]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/EngagementScoreResult'
+        computed_at:
+          type: string
+          format: date-time
+
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, models, uptime_seconds]
+      properties:
+        status:
+          type: string
+        models:
+          type: object
+          additionalProperties: true
+        uptime_seconds:
+          type: integer
+
+    ErrorResponse:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+
+    ValidationErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            additionalProperties: true

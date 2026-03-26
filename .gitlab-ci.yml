@@ -1,0 +1,104 @@
+stages:
+  - build
+  - deploy
+  - rollback
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  IMAGE_NAME: $CI_REGISTRY_IMAGE/ml-service
+
+.ssh_setup: &ssh_setup
+  image: alpine:3.21
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval "$(ssh-agent -s)"
+    - echo "$DEPLOY_SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "push"'
+      when: on_success
+    - when: never
+
+# ── 1. BUILD ──────────────────────────────────────────────────────────
+build:
+  stage: build
+  image: docker:27.5.1
+  services:
+    - name: docker:27.5.1-dind
+      alias: docker
+      command: ["--host=tcp://0.0.0.0:2375", "--tls=false", "--storage-driver=overlay2"]
+  before_script:
+    - until docker info >/dev/null 2>&1; do echo "Waiting for Docker..."; sleep 1; done
+  script:
+    - docker build -t "$IMAGE_NAME:$IMAGE_TAG" -t "$IMAGE_NAME:latest" .
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker push "$IMAGE_NAME:$IMAGE_TAG"
+    - docker push "$IMAGE_NAME:latest"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH == "master"
+
+# ── 2. DEPLOY ─────────────────────────────────────────────────────────
+deploy:
+  <<: *ssh_setup
+  stage: deploy
+  script:
+    - scp docker-compose.yml "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH3/docker-compose.yml"
+    - printf "IMAGE_NAME=%s\nIMAGE_TAG=%s\n" "$IMAGE_NAME" "$IMAGE_TAG" > .deploy.env
+    - scp .deploy.env "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH3/.deploy.new.env"
+    - |
+      ssh "$DEPLOY_USER@$DEPLOY_HOST" "
+        set -e
+        cd $DEPLOY_PATH3
+
+        # Сохраняем текущий тег для rollback ДО обновления .deploy.env
+        if [ -f .deploy.env ]; then
+          grep '^IMAGE_TAG=' .deploy.env | cut -d= -f2 > .previous_tag || true
+        fi
+
+        mv .deploy.new.env .deploy.env
+
+        echo '$CI_REGISTRY_PASSWORD' | sudo -n docker login \
+          -u '$CI_REGISTRY_USER' --password-stdin '$CI_REGISTRY'
+
+        sudo -n docker image prune -af --filter 'until=24h'
+        sudo -n docker pull '$IMAGE_NAME:$IMAGE_TAG'
+        sudo -n docker compose --env-file .deploy.env up -d --no-build ml-service
+
+        echo 'Deploy done: $IMAGE_TAG'
+      "
+
+# ── 3. ROLLBACK ───────────────────────────────────────────────────────
+rollback:
+  <<: *ssh_setup
+  stage: rollback
+  when: manual
+  script:
+    - |
+      ssh "$DEPLOY_USER@$DEPLOY_HOST" "
+        set -e
+        cd $DEPLOY_PATH3
+
+        PREV_TAG=\$(cat .previous_tag 2>/dev/null || echo '')
+        if [ -z \"\$PREV_TAG\" ]; then
+          echo 'ERROR: .previous_tag not found, cannot rollback'
+          exit 1
+        fi
+
+        echo \"Rolling back to \$PREV_TAG\"
+
+        printf 'IMAGE_NAME=%s\nIMAGE_TAG=%s\n' '$IMAGE_NAME' \"\$PREV_TAG\" \
+          > .rollback.env
+        sudo -n docker pull '$IMAGE_NAME:'"\$PREV_TAG"
+        sudo -n docker compose --env-file .rollback.env up -d --no-build ml-service
+
+        echo \"Rollback complete: now running \$PREV_TAG\"
+      "
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: manual

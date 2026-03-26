@@ -1,0 +1,18 @@
+version: "3.9"
+services:
+  ml-service:
+    build: .
+    image: ${IMAGE_NAME}:${IMAGE_TAG:-latest}
+    ports:
+      - "8001:8001"
+    environment:
+      - HAND_STRENGTH_MODEL_PATH=/app/data/hand_strength_model.pkl
+      - ENGAGEMENT_MODEL_PATH=/app/data/engagement_model.pkl
+      - LOG_LEVEL=info
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+    restart: unless-stopped

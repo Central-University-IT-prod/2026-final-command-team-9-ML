@@ -1,0 +1,5 @@
+engagement_segment,users,task_done_rate,avg_mb_sessions,avg_wordle,avg_quizi,users_pct
+Cold (0–0.1),45214,0.0,19.583,0.121,0.009,90.4
+Warm (0.1–0.3),871,0.006,56.153,9.633,1.189,1.7
+Hot (0.3–0.5),572,0.01,38.738,21.783,3.878,1.1
+Super-engaged (0.5+),3343,0.344,62.62,88.758,118.0,6.7
